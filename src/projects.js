@@ -250,6 +250,7 @@ Respondé SOLO con un JSON con esta forma, con el plan completo NUEVO que reempl
   "etapas": [ { "dia": 0, "titulo": "acción corta", "detalle": "cómo hacerla", "cada_dias": null, "veces": null } ],
   "seguridad": "alta" | "media" | "baja"
 }
+Si la información nueva (por ejemplo una foto) muestra que todo va bien, dejá el plan como está y empezá "resumen" con "Todo bien:" explicando qué viste. Si ves algo distinto a lo esperado, decí qué ves y ajustá lo que falta.
 Reglas: en este plan nuevo "dia" cuenta desde HOY (0 = hoy), no desde el inicio del proyecto. Incluí solo lo que falta hacer. Para controles periódicos usá "cada_dias" y "veces". Máximo ${MAX_STAGES} etapas, ordenadas por día. Si no estás seguro, bajá "seguridad".`;
 }
 

@@ -1691,7 +1691,7 @@ async function pjMakePlan() {
     return render();
   }
   if (!online()) return ((pj.msg = 'Necesito internet para consultar a Gemini.'), render());
-  if (pj.photos.length && !confirm(`Voy a enviar ${pj.photos.length} ${pj.photos.length === 1 ? 'foto' : 'fotos'} a Google (Gemini) para analizarlas.\n\nEn el plan gratuito, Google puede usar el contenido para mejorar sus productos y puede ser revisado por personas. No mando tu nombre ni tu ubicación exacta.\n\n¿Enviar?`)) return;
+  if (pj.photos.length && !pj.consent && !confirm(`Voy a enviar ${pj.photos.length} ${pj.photos.length === 1 ? 'foto' : 'fotos'} a Google (Gemini) para analizarlas.\n\nEn el plan gratuito, Google puede usar el contenido para mejorar sus productos y puede ser revisado por personas. No mando tu nombre ni tu ubicación exacta.\n\n¿Enviar?`)) return;
   pj.busy = true;
   pj.failed = false;
   render();
@@ -1747,7 +1747,7 @@ async function pjCreate() {
     const id = pj.updateId;
     const old = getProject(id);
     let upd = applyRevision(old, pj.plan, tasks, today);
-    for (const ph of pj.photos) upd = addLog(upd, { type: 'nota', text: 'Foto para actualizar el plan', photo: await shrink(ph, 640) });
+    for (const ph of pj.photoLogged ? [] : pj.photos) upd = addLog(upd, { type: 'nota', text: 'Foto para actualizar el plan', photo: await shrink(ph, 640) });
     data.projects = data.projects.map((x) => (x.id === id ? upd : x));
     persist();
     pj = null;
@@ -1861,14 +1861,32 @@ async function addPjPhoto() {
 
 /** Foto desde una tarea del proyecto: queda en el diario, con el nombre de la tarea. No la marca como hecha. */
 let taskPhotoTarget = null;
-function saveTaskPhoto(id, tid, dataUrl) {
+async function saveTaskPhoto(id, tid, bigUrl) {
   const j = getProject(id);
   const t = (j?.tasks || []).find((k) => k.id === tid);
   if (!j) return;
+  const dataUrl = await shrink(bigUrl, 640);
   data.projects = data.projects.map((x) => (x.id === id ? addLog(x, { type: 'nota', text: `📷 ${t ? t.title : 'Foto del proyecto'}`, photo: dataUrl }) : x));
   persist({ resched: false });
   toast('Foto guardada en el diario 📷');
   rerender();
+  // La foto trae información: ofrecer que se mire y que el plan se ajuste (o se confirme).
+  const ask = hasGemini()
+    ? `Foto guardada.\n\n¿Querés que Gemini la mire y te diga si el plan sigue bien o si conviene ajustar las tareas que faltan?\n\nSe envía la foto y los datos del proyecto a Google (Gemini). En el plan gratuito, Google puede usar el contenido para mejorar sus productos y puede ser revisado por personas. No mando tu nombre ni tu ubicación exacta.\n\nAntes de cambiar nada vas a ver la propuesta.`
+    : 'Foto guardada.\n\n¿Querés revisar con Gemini si el plan sigue bien o hay que ajustar algo? Te preparo el pedido para llevarlo con la foto.';
+  if (!confirm(ask)) return;
+  pj = newPj();
+  pj.updateId = id;
+  pj.step = 'form';
+  pj.name = j.name;
+  pj.rescue = j.icon === '🩺';
+  pj.startDate = dateStr();
+  pj.photos = [bigUrl];
+  pj.photoLogged = true;
+  pj.consent = hasGemini();
+  pj.description = `Saqué esta foto al hacer la tarea "${t ? t.title : 'del proyecto'}". Mirá cómo viene y decime si el plan sigue igual o si hay que ajustar las tareas que faltan (cambiar fechas, sumar o sacar pasos).`;
+  go('/proyecto/nuevo');
+  if (hasGemini()) pjMakePlan();
 }
 
 async function addTaskPhoto(id, tid) {
@@ -1880,7 +1898,7 @@ async function addTaskPhoto(id, tid) {
       promptLabelHeader: 'Foto del proyecto', promptLabelPhoto: 'Elegir de la galería',
       promptLabelPicture: 'Sacar foto', promptLabelCancel: 'Cancelar',
     });
-    if (ph.dataUrl) saveTaskPhoto(id, tid, await shrink(ph.dataUrl, 640));
+    if (ph.dataUrl) await saveTaskPhoto(id, tid, await shrink(ph.dataUrl, 900));
   } catch {
     /* cancelado */
   }
@@ -3074,7 +3092,7 @@ $app.addEventListener('change', async (e) => {
   if (t.id === 'pj-task-photo-input' && t.files[0] && taskPhotoTarget) {
     try {
       const { id, tid } = taskPhotoTarget;
-      saveTaskPhoto(id, tid, await shrink(await fileToDataURL(t.files[0]), 640));
+      await saveTaskPhoto(id, tid, await shrink(await fileToDataURL(t.files[0]), 900));
       t.value = '';
     } catch (err) {
       toast(err.message);
