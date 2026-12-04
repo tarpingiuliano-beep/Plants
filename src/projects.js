@@ -115,7 +115,7 @@ export function parsePlan(raw, startDate = null) {
   const j = extractJson(raw);
   if (!j || typeof j !== 'object') return { ok: false, error: looksLikeQuestions(raw) ? QUESTIONS_MSG : 'No pude leer el plan. Pedile a Gemini que responda solo con el bloque JSON y pegalo de nuevo.' };
   // Gemini a veces inventa otro formato (steps / scheduled_date / instructions…): se acepta también.
-  const list = [j.etapas, j.steps, j.pasos, j.stages].find(Array.isArray) || [];
+  const list = [j.etapas, j.steps, j.pasos, j.stages, j.acciones, j.actions].find(Array.isArray) || [];
   const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
   const dateOf = (e) => [e?.scheduled_date, e?.fecha, e?.date, e?.start_date].find(isDate)?.slice(0, 10) || null;
   const dates = list.map(dateOf).filter(Boolean).sort();
@@ -124,9 +124,9 @@ export function parsePlan(raw, startDate = null) {
   const etapas = list
     .map((e) => {
       const d = dateOf(e);
-      const rawDia = pick(e?.dia, e?.day, e?.day_number);
+      const rawDia = pick(e?.dia, e?.day, e?.day_number, e?.en_dias);
       const dia = Math.round(rawDia !== undefined ? Number(rawDia) : d && base ? daysBetween(base, d) : NaN);
-      const cadaRaw = pick(e?.cada_dias, e?.every_days, e?.interval_days);
+      const cadaRaw = pick(e?.cada_dias, e?.every_days, e?.interval_days, e?.repetir_cada_dias);
       const cada = Number(cadaRaw) >= 1 ? Math.min(365, Math.round(Number(cadaRaw))) : null;
       const veces = cada && Number(e?.veces) >= 1 ? Math.min(200, Math.round(Number(e.veces))) : null;
       const det = pick(e?.detalle, e?.detail, e?.description, e?.instructions, e?.instrucciones);
@@ -144,13 +144,13 @@ export function parsePlan(raw, startDate = null) {
     ok: true,
     plan: {
       resumen: text(pick(j.resumen, j.summary, j.description), 400),
-      diagnostico: text(j.diagnostico, 400),
+      diagnostico: text(pick(j.diagnostico, j.causa_probable), 400),
       materiales: lines(j.materiales, 10, 100),
       consejos: [...lines(j.consejos, 6), ...extra].slice(0, 6),
       alertas: lines(j.alertas, 5),
       etapas,
       source: 'Gemini',
-      confidence: ['alta', 'media', 'baja'].includes(j.seguridad) ? j.seguridad : 'media',
+      confidence: [j.seguridad, j.confianza].find((c) => ['alta', 'media', 'baja'].includes(c)) || 'media',
     },
   };
 }

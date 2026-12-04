@@ -73,3 +73,25 @@ test('parsePlan acepta el formato alternativo de Gemini (steps / scheduled_date 
   assert.equal(r.plan.etapas[0].detalle, 'Dejar secar. Sombra.');
   assert.match(r.plan.consejos.at(-1), /cada 12 días.*seco/);
 });
+
+test('parsePlan acepta el formato de novedad (acciones / en_dias / repetir_cada_dias)', async () => {
+  const { parsePlan } = await import('../src/projects.js');
+  const raw = JSON.stringify({
+    resumen: 'Esqueje de Dieffenbachia', causa_probable: 'Propagación por estaca', confianza: 'alta', gravedad: 'leve',
+    acciones: [
+      { titulo: 'Preparar sustrato', detalle: 'x', en_dias: 0, repetir_cada_dias: null, veces: null },
+      { titulo: 'Mantener humedad', detalle: 'y', en_dias: 2, repetir_cada_dias: 3, veces: 7 },
+      { titulo: 'Pasar a riego moderado', detalle: 'z', en_dias: 45, repetir_cada_dias: null, veces: null },
+    ],
+    dudas: [],
+  });
+  const r = parsePlan(raw, '2026-12-03');
+  assert.equal(r.ok, true);
+  assert.equal(r.plan.etapas.length, 3);
+  assert.equal(r.plan.etapas[1].dia, 2);
+  assert.equal(r.plan.etapas[1].cada, 3);
+  assert.equal(r.plan.etapas[1].veces, 7);
+  assert.equal(r.plan.etapas[2].dia, 45);
+  assert.equal(r.plan.confidence, 'alta');
+  assert.equal(r.plan.diagnostico, 'Propagación por estaca');
+});
