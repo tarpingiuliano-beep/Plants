@@ -4,11 +4,11 @@ import { lightLabel } from './species.js';
 
 export const DEFAULT_ZONES = [
   {
-    id: 'patio-sol', name: 'Patio · centro e izquierda', light: 4, outdoor: true, hot: false, placement: 'jardin',
-    sun: 'Sol directo ~8 h (de ~9 a 17 h)', note: 'El lugar con más sol. Subí las macetas sobre ladrillos o madera: el cemento se calienta.',
+    id: 'patio-sol', name: 'Patio · izquierda y centro (pared izquierda, pasto, camino y cantero)', light: 4, outdoor: true, hot: false, placement: 'jardin',
+    sun: 'Sol directo ~8 h (de ~9 a 17 h)', note: 'El lugar con más sol. Mirando desde la casa hacia la calle, de izquierda a derecha: la pared izquierda, el pasto, el camino y el cantero. Subí las macetas sobre ladrillos o madera: el cemento se calienta.',
   },
   {
-    id: 'patio-der', name: 'Patio · franja de la pared derecha', light: 3.5, outdoor: true, hot: false, placement: 'balcon',
+    id: 'patio-der', name: 'Patio · franja derecha (junto a la pared derecha, lejos del camino)', light: 3.5, outdoor: true, hot: false, placement: 'balcon',
     sun: 'Sombra hasta ~12:30 y sol de tarde ~4–5 h (12:30–17 h)', note: 'La pared acumula calor: necesita riego más seguido.',
   },
   {
@@ -24,6 +24,23 @@ export const DEFAULT_ZONES = [
     sun: 'Es la parte más calurosa de la casa', note: 'Plantas que no toleran más de ~30 °C sufren acá en verano.',
   },
 ];
+
+/** Nombres anteriores de los lugares originales: si siguen sin tocar, se actualizan a los nuevos. */
+const OLD_NAMES = { 'patio-sol': 'Patio · centro e izquierda', 'patio-der': 'Patio · franja de la pared derecha' };
+
+/** Actualiza el nombre y la nota de los lugares originales que el usuario no editó. Devuelve { zones, changed }. */
+export function upgradeZones(zones) {
+  let changed = false;
+  const out = (zones || []).map((z) => {
+    const fresh = DEFAULT_ZONES.find((d) => d.id === z.id);
+    if (fresh && OLD_NAMES[z.id] === z.name) {
+      changed = true;
+      return { ...z, name: fresh.name, note: fresh.note };
+    }
+    return z;
+  });
+  return { zones: out, changed };
+}
 
 export const LIGHT_OPTIONS = [
   [1, 'Poca luz'],

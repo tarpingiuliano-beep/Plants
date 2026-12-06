@@ -102,3 +102,15 @@ test('planta en agua: avisos y textos de renovar el agua', () => {
   assert.match(pr, /en agua \(frasco\)/);
   assert.match(pr, /Lugar en mi casa: Adentro · planta baja/);
 });
+
+test('upgradeZones renombra solo los lugares originales sin editar', async () => {
+  const { upgradeZones, DEFAULT_ZONES } = await import('../src/casa.js');
+  const old = { id: 'patio-sol', name: 'Patio · centro e izquierda', note: 'x' };
+  const edited = { id: 'patio-der', name: 'Mi franja', note: 'y' };
+  const r = upgradeZones([old, edited]);
+  assert.equal(r.changed, true);
+  assert.equal(r.zones[0].name, DEFAULT_ZONES[0].name);
+  assert.ok(r.zones[0].name.includes('camino'));
+  assert.equal(r.zones[1].name, 'Mi franja');
+  assert.equal(upgradeZones(r.zones).changed, false);
+});

@@ -14,7 +14,7 @@ import { MONTHS, eventsOf, eventsInMonth, digestText, buildMonthlyDigests, month
 import { CLOUD_FILE, validRepo, cloudDue, pushBackup, pullBackup } from './cloud.js';
 import { withChatRule } from './chat.js';
 import { waterRenewDays, WATER_TIPS, waterFit, cleaningTask, buildWaterPrompt, parseWater } from './agua.js';
-import { DEFAULT_ZONES, LIGHT_OPTIONS, zoneOf, assess, placementFor, cleanZones, LEVEL_ICON } from './casa.js';
+import { DEFAULT_ZONES, LIGHT_OPTIONS, zoneOf, assess, placementFor, cleanZones, upgradeZones, LEVEL_ICON } from './casa.js';
 import { shareTextFile, copyText, sharePhotosWithText } from './files.js';
 import {
   MAX_PHOTOS, makeTask, buildPrompt, buildConvertPrompt, parseAnswer, tasksFromActions, completeTask, removeTask, shiftFollowing, nextSaturday, postponeTasks, taskState, taskText, dueTasks, buildTaskSchedule,
@@ -3292,7 +3292,9 @@ document.addEventListener('visibilitychange', () => {
 
 (async function init() {
   data = await loadAsync();
-  if (upgradeSpeciesFromTable()) persist({ resched: false });
+  const uz = upgradeZones(data.zones);
+  if (uz.changed) data.zones = uz.zones;
+  if (upgradeSpeciesFromTable() || uz.changed) persist({ resched: false });
   // Rescate único: pasaron todo al sábado sin querer (14/11/2026) antes de existir "Deshacer"
   if (!data.undoMove && !data.undoLegacy && dateStr() === '2026-11-14') {
     const target = '2026-11-21';

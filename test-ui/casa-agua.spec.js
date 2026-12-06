@@ -33,7 +33,7 @@ test('lugares de la casa y plantas en agua', async () => {
   expect(app.textContent).toContain('Conviene moverla');
   app.querySelector('[data-action="lugares"]').click(); await wait();
   expect(app.textContent).toContain('Conviene mover');
-  expect(app.textContent).toContain('Áloe chica → Patio · centro e izquierda');
+  expect(app.textContent).toContain('Áloe chica → Patio · izquierda y centro');
   expect(app.textContent).toContain('Le falta luz');
 
   // asigno lugar a la que no tenía
