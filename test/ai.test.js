@@ -119,3 +119,15 @@ test('el pedido de temporada usa mi abono y mi ciudad', async () => {
     globalThis.fetch = real;
   }
 });
+
+test('parseSpecies / buildSpeciesPrompt', async () => {
+  const { parseSpecies, buildSpeciesPrompt } = await import('../src/ai.js');
+  const r = parseSpecies(JSON.stringify({ nombre_cientifico: 'dieffenbachia seguine', nombre_comun: 'Dieffenbachia', familia: 'Araceae', riego_dias: 7, luz: 2, temp_minima_c: 12, humedad: 'alta', apta_exterior: false, consejos: [], lugares: [{ id: 'a', encaja: 'bien', motivo: 'x' }, { id: '', encaja: 'mal' }], mejor_lugar_id: 'a', resumen_lugar: 'ok', seguridad: 'media' }));
+  assert.equal(r.info.sci, 'Dieffenbachia seguine');
+  assert.equal(r.info.genus, 'Dieffenbachia');
+  assert.equal(r.info.lugares.length, 1);
+  assert.equal(r.care.days, 7);
+  assert.equal(parseSpecies('no es json'), null);
+  const p = buildSpeciesPrompt({ text: 'Ficus lyrata', zones: [{ id: 'baja', name: 'Adentro', light: 2, outdoor: false, hot: false, sun: 'filtrada', note: '' }], place: { name: 'Venado Tuerto' } });
+  assert.ok(p.includes('Ficus lyrata') && p.includes('id "baja"') && p.includes('Venado Tuerto'));
+});

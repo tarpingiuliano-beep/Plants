@@ -2,6 +2,7 @@
    dónde está la planta y el clima general: nunca fotos ni datos personales. */
 
 import { netFetch } from './http.js';
+import { extractJson } from './novedad.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const HUMIDITY = ['baja', 'media', 'alta'];
@@ -290,6 +291,76 @@ export async function askJson(prompt, key, model, images = []) {
     const m = String(e?.message || e).slice(0, 90);
     return { error: /no respondi/i.test(m) ? `Gemini está tardando demasiado (lento o saturado). Probá de nuevo en unos minutos o seguí a mano. [${m}]` : `${netHint(e)} [${m}]` };
   }
+}
+
+
+/* ---------- Planta nueva: qué necesita y dónde ponerla en mi casa ---------- */
+
+/** Descripción de los lugares de la casa para el pedido. */
+export function zonesText(zones) {
+  return (zones || [])
+    .map((z) => `- id "${z.id}": ${z.name} · ${z.outdoor ? 'afuera' : 'adentro'} · luz ${z.light}/4${z.hot ? ' · caluroso' : ''}${z.sun ? ` · ${z.sun}` : ''}${z.note ? ` · ${z.note}` : ''}`)
+    .join('\n');
+}
+
+export function buildSpeciesPrompt({ text, zones = [], zone = null, place, climate, now = new Date(), photo = false, medium = 'tierra' }) {
+  const zt = zonesText(zones);
+  return `Sos un experto en jardinería. Voy a incorporar una planta nueva a mi casa y necesito saber qué necesita y dónde conviene ponerla.
+
+- Planta: ${text.trim() ? `"${text.trim()}" (puede ser nombre científico o común; confirmá el nombre científico correcto)` : 'la de la foto que te adjunto (identificala)'}${photo && text.trim() ? '. Te adjunto también una foto.' : ''}
+- Cultivo: ${medium === 'agua' ? 'en agua (frasco)' : 'en maceta con tierra'}
+- Ciudad: ${place?.name || 'Argentina (hemisferio sur)'}; estación actual: ${seasonOf(now, place?.lat)}${climate ? `; temperatura media de la semana ${Math.round(climate.avgTemp)} °C` : ''}
+${zone ? `- Ya pensé ponerla en: ${zone.name}\n` : ''}- Lugares de mi casa (con su luz real):
+${zt || '(no cargué lugares)'}
+
+Respondé SOLO con un JSON con esta forma:
+{
+  "nombre_cientifico": "Genero especie",
+  "nombre_comun": "nombre común en español de Argentina",
+  "familia": "familia botánica",
+  "riego_dias": número entero,
+  "luz": número del 1 al 4,
+  "temp_minima_c": número,
+  "temp_maxima_c": número,
+  "humedad": "baja" | "media" | "alta",
+  "apta_exterior": true | false,
+  "consejos": ["hasta 4 consejos concretos para esta planta en mi casa"],
+  "lugares": [ { "id": "id exacto del lugar", "encaja": "bien" | "ojo" | "mal", "motivo": "una oración corta" } ],
+  "mejor_lugar_id": "id exacto del lugar que más le conviene (o null si ninguno sirve)",
+  "resumen_lugar": "1 o 2 oraciones: dónde ponerla y por qué",
+  "seguridad": "alta" | "media" | "baja"
+}
+Reglas: "riego_dias" es cada cuántos días regar en una maceta con drenaje en un interior luminoso a unos 22 °C (el ajuste por estación lo hace mi app). "luz": 1 tolera poca luz, 2 luz brillante sin sol directo, 3 mucha luz con algo de sol, 4 sol directo. En "lugares" incluí todos los lugares que te pasé, con el id exacto. Si no estás seguro de la identidad de la planta o de sus necesidades, bajá "seguridad" y no inventes.`;
+}
+
+/** Valida la respuesta. { care, info } o null. */
+export function parseSpecies(raw) {
+  const j = extractJson(raw);
+  if (!j || typeof j !== 'object') return null;
+  const sciRaw = String(j.nombre_cientifico || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!sciRaw) return null;
+  const sci = sciRaw.charAt(0).toUpperCase() + sciRaw.slice(1);
+  const common = String(j.nombre_comun || '').trim().slice(0, 40);
+  const care = parseCare(JSON.stringify(j), sci, common ? [common] : []);
+  if (!care) return null;
+  const lugares = (Array.isArray(j.lugares) ? j.lugares : [])
+    .map((l) => ({ id: String(l?.id || ''), encaja: ['bien', 'ojo', 'mal'].includes(l?.encaja) ? l.encaja : 'ojo', motivo: String(l?.motivo || '').trim().slice(0, 200) }))
+    .filter((l) => l.id);
+  return {
+    care,
+    info: {
+      sci, common, family: String(j.familia || '').trim().slice(0, 40), genus: sci.split(' ')[0],
+      lugares, mejor: j.mejor_lugar_id ? String(j.mejor_lugar_id) : '', resumen: String(j.resumen_lugar || '').trim().slice(0, 400),
+    },
+  };
+}
+
+/** Pregunta a Gemini por una planta nueva. { care, info } o { error }. */
+export async function askSpecies(ctx, key, model, images = []) {
+  const r = await askJson(buildSpeciesPrompt({ ...ctx, photo: images.length > 0 }), key, model, images);
+  if (r.error) return r;
+  const out = parseSpecies(r.text);
+  return out || { error: 'No pude leer la respuesta de Gemini. Probá de nuevo o escribí el nombre completo.' };
 }
 
 /** data URL → parte "inline_data" de Gemini (o null si no es una imagen). */

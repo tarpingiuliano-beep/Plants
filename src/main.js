@@ -4,7 +4,7 @@ import { Geolocation } from '@capacitor/geolocation';
 import { defaultState, loadAsync, save, flushNow, setSaveErrorHandler } from './store.js';
 import { buildBackup, backupFileName, parseBackup, summarize, replaceWith, mergeWith, needsBackupReminder, lastBackupText } from './backup.js';
 import { refreshCare } from './migrate.js';
-import { askCare, askExtra, askJson, testGeminiKey } from './ai.js';
+import { askCare, askExtra, askJson, askSpecies, testGeminiKey } from './ai.js';
 import { monthStartOf, isHidden, applyFeedback, buildFeedbackPrompt, parseFeedback, GENERIC_GUIDES, guideKindOf, buildGuidePrompt, parseGuide, startGuide, advanceGuide, retryStep, cancelGuide } from './guia.js';
 import { TEMPLATES, templateById, buildRevisionPrompt, applyRevision, buildPlanPrompt, parsePlan, stageTask, stageState, stageEnd, createProject, projectProgress, addLog } from './projects.js';
 import { taskTime } from './novedad.js';
@@ -314,7 +314,7 @@ function newDraft(p) {
     return {
       id: '', photo: '', full: '', sci: '', genus: '', family: '', speciesText: '', name: '', nameTouched: false,
       placement: 'interior-luz', auto: true, everyDays: 7, lastWatered: dateStr(), medium: 'tierra', zone: '',
-      candidates: [], status: 'idle', msg: '',
+      candidates: [], status: 'idle', msg: '', aiCare: null, aiInfo: null, aiBusy: false, aiMsg: '',
     };
   }
   return {
@@ -322,7 +322,7 @@ function newDraft(p) {
     speciesText: p.sci || p.species || '', name: p.name, nameTouched: true,
     placement: p.placement || 'interior-luz', auto: !!p.auto, everyDays: p.everyDays, lastWatered: p.lastWatered,
     medium: p.water ? 'agua' : 'tierra', zone: p.zone || '',
-    candidates: [], status: 'idle', msg: '',
+    candidates: [], status: 'idle', msg: '', aiCare: null, aiInfo: null, aiBusy: false, aiMsg: '',
   };
 }
 
@@ -339,7 +339,7 @@ function syncDraft() {
   if (v('f-auto')) draft.auto = v('f-auto').checked;
 }
 
-const draftCare = () => (draft?.sci ? lookup(draft.sci, draft.genus, draft.family) : null);
+const draftCare = () => (draft?.sci ? (draft.aiCare && draft.aiCare.sci === draft.sci ? draft.aiCare : lookup(draft.sci, draft.genus, draft.family)) : null);
 
 function pickCandidate(i) {
   const c = draft.candidates[i];
@@ -857,6 +857,37 @@ function zoneChipsHtml(sel) {
     .join('')}<button type="button" class="pchip ${!sel ? 'on' : ''}" data-action="zone-pick" data-id=""><span>❔</span>Todavía no sé / sin definir</button>`;
 }
 
+
+function aiBoxHtml() {
+  const d = draft;
+  const key = hasGemini();
+  const zones = data.zones || [];
+  const info = d.aiInfo;
+  let res = '';
+  if (info && d.aiCare) {
+    const c = d.aiCare;
+    const icon = { bien: '✅', ojo: '⚠️', mal: '❌' };
+    const rows = (info.lugares || [])
+      .map((l) => ({ l, z: zoneOf(zones, l.id) }))
+      .filter((x) => x.z)
+      .map(({ l, z }) => `<li>${icon[l.encaja]} <b>${esc(z.name)}</b>: ${esc(l.motivo)}</li>`)
+      .join('');
+    const best = zoneOf(zones, info.mejor);
+    res = `<div class="card" style="padding: 14px; margin-top: 10px">
+      <b>🌿 ${esc(info.common || info.sci)}</b> <span class="sub">· ${esc(info.sci)}${info.family ? ` · ${esc(info.family)}` : ''} · seguridad ${esc(c.confidence)}</span>
+      <p class="sub" style="margin: 6px 0">Riego base: cada ${c.days} días · luz: ${esc(lightLabel(c.light).toLowerCase())} · aguanta desde ${c.minTemp} °C${Number.isFinite(c.maxTemp) ? ` hasta ${c.maxTemp} °C` : ''} · humedad ${esc(c.humidity)}${c.outdoorOk ? ' · puede estar afuera' : ' · mejor adentro'}</p>
+      ${info.resumen ? `<p style="margin: 6px 0">${esc(info.resumen)}</p>` : ''}
+      ${rows ? `<ul class="notes">${rows}</ul>` : ''}
+      ${c.tips?.length ? `<ul class="notes">${c.tips.map((t) => `<li>🌱 ${esc(t)}</li>`).join('')}</ul>` : ''}
+      ${best ? `<button type="button" class="btn secondary block" data-action="ai-zone" data-id="${esc(best.id)}" style="margin-top: 8px">📍 Ponerla en: ${esc(best.name)}</button>` : ''}
+      <p class="hint" style="margin: 8px 0 0">Es una orientación de Gemini: verificá lo importante. Los cuidados quedan guardados al agregar la planta.</p></div>`;
+  }
+  return `<div id="ai-box">
+    <button type="button" class="btn ${info ? 'secondary ' : ''}block" data-action="ai-species" ${d.aiBusy ? 'disabled' : ''}>${d.aiBusy ? '🔎 Consultando a Gemini… (hasta 2 min)' : info ? '🔄 Consultar de nuevo' : `🔎 Que Gemini me diga qué necesita${zones.length ? ' y dónde ponerla' : ''}`}</button>
+    <p class="hint" style="margin: 6px 0 0">${key ? 'Escribí el nombre científico o común (o sacá una foto) y Gemini confirma la especie y te dice qué necesita según los lugares de tu casa.' : 'Para esto necesito tu clave de Gemini (Ajustes).'}</p>
+    ${d.aiMsg ? `<div class="status warn">${esc(d.aiMsg)}</div>` : ''}${res}</div>`;
+}
+
 function viewForm() {
   const d = draft;
   const editing = !!d.id;
@@ -881,9 +912,10 @@ function viewForm() {
       <input type="file" id="photo-input" accept="image/*" hidden />
       ${statusBox()}
       ${cands}
-      <div><label for="f-species">Especie</label>
-        <input type="text" id="f-species" list="species-list" maxlength="60" value="${esc(d.speciesText)}" placeholder="Elegila de la lista o escribila" />
+      <div><label for="f-species">Nombre científico o común</label>
+        <input type="text" id="f-species" list="species-list" maxlength="60" value="${esc(d.speciesText)}" placeholder="Ej: Dieffenbachia seguine, o escribí cualquier nombre" />
         <datalist id="species-list">${allNames().map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+      ${aiBoxHtml()}
       <div><label for="f-name">Nombre *</label>
         <input type="text" id="f-name" required maxlength="40" value="${esc(d.name)}" placeholder="Ej: Monstera del living" /></div>
       <label>¿Cómo la cultivás?</label>
@@ -2160,6 +2192,9 @@ function savePlant() {
     rememberSpecies(d.sci, d.genus, d.family);
   }
   const speciesLabel = d.sci || d.speciesText.trim();
+  if (d.aiCare && d.sci && d.aiCare.sci === d.sci && (!data.species[d.sci] || data.species[d.sci].care?.source !== 'especie')) {
+    data.species[d.sci] = { sci: d.sci, names: d.aiCare.names, care: d.aiCare, wiki: data.species[d.sci]?.wiki || '', addedAt: data.species[d.sci]?.addedAt || Date.now(), aiTried: Date.now() };
+  }
 
   if (d.id) {
     data.plants = data.plants.map((x) =>
@@ -2541,6 +2576,59 @@ $app.addEventListener('click', async (e) => {
       if (id === 'agua') draft.everyDays = waterRenewDays(data.climate?.avgTemp);
       else draft.everyDays = draftCare() ? adjustedDays(draftCare().days, placementOf(draft.placement), data.climate?.avgTemp) : 7;
     }
+    return rerender();
+  }
+  if (action === 'ai-species') {
+    syncDraft();
+    if (!hasGemini()) return toast('Cargá tu clave de Gemini en Ajustes');
+    if (!online()) return toast('Necesito internet para consultar a Gemini');
+    const text = draft.speciesText.trim() || (draft.sci ? draft.sci : '') || draft.name.trim();
+    const useFoto = !text && !!draft.photo;
+    if (!text && !useFoto) return toast('Escribí el nombre de la planta o sacale una foto');
+    if (useFoto && !confirm('Voy a enviar la foto a Google (Gemini) para reconocer la planta.\n\nEn el plan gratuito, Google puede usar el contenido para mejorar sus productos y puede ser revisado por personas. No mando tu nombre ni tu ubicación exacta.\n\n¿Enviar?')) return;
+    draft.aiBusy = true;
+    draft.aiMsg = '';
+    rerender();
+    let keyErr = null;
+    if (!data.keys.geminiModel) {
+      let tk = await testGeminiKey(data.keys.gemini);
+      if (!tk.ok && (tk.status === 0 || tk.status >= 500)) {
+        await new Promise((res) => setTimeout(res, 2500));
+        tk = await testGeminiKey(data.keys.gemini);
+      }
+      if (tk.ok) data.keys.geminiModel = tk.model;
+      else keyErr = tk;
+    }
+    const d0 = draft;
+    const r = data.keys.geminiModel
+      ? await askSpecies({ text, zones: data.zones || [], zone: zoneOf(data.zones, d0.zone), place: data.place, climate: data.climate, medium: d0.medium }, data.keys.gemini, data.keys.geminiModel, useFoto ? [d0.photo] : [])
+      : { error: `No pude validar la clave de Gemini${keyErr ? ` (${keyErr.status ? `error ${keyErr.status}` : 'sin conexión'})` : ''}.` };
+    if (draft !== d0) return; // salió de la pantalla
+    d0.aiBusy = false;
+    if (r.error) {
+      if (/ 404/.test(r.error)) data.keys.geminiModel = '';
+      d0.aiMsg = r.error;
+      return rerender();
+    }
+    d0.aiCare = r.care;
+    d0.aiInfo = r.info;
+    d0.sci = r.info.sci;
+    d0.genus = r.info.genus;
+    d0.family = r.info.family;
+    d0.speciesText = r.info.sci;
+    d0.candidates = [];
+    if (!d0.nameTouched || !d0.name) {
+      d0.name = r.info.common || r.info.sci;
+      d0.nameTouched = false;
+    }
+    if (d0.auto) d0.everyDays = adjustedDays(r.care.days, placementOf(d0.placement), data.climate?.avgTemp);
+    return rerender();
+  }
+  if (action === 'ai-zone') {
+    syncDraft();
+    draft.zone = id || '';
+    const z = zoneOf(data.zones, draft.zone);
+    if (z) draft.placement = z.placement;
     return rerender();
   }
   if (action === 'zone-pick') {
