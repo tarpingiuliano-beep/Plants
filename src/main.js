@@ -485,59 +485,47 @@ function maybeAutoBackup() {
 function hoyPanelHtml(today) {
   if (!data.plants.length && !data.projects.length) return '';
   const r = pendingItems(data.plants, data.projects, today);
-  if (!r.all.length) return '<div class="card hoy ok"><b>✅ Todo al día por hoy</b></div>';
+  if (!r.all.length) return '<div class="card hoy ok"><b>✅ Hoy no hay nada para hacer</b><div class="sub">Respetá el plan: si no toca, no hace falta regar.</div></div>';
   const isProj = (h) => !!getProject(h.id);
-  const line = (i) => {
+  const late = (i) => (i.late > 0 ? `<span class="late-tag">${i.late === 1 ? 'ayer' : `${i.late} d`}</span>` : '');
+  const nameOf = (h) => `<a href="#/${isProj(h) ? 'proyecto' : 'p'}/${h.id}">${isProj(h) ? `${esc(h.icon || '🌱')} ` : ''}${esc(h.name)}</a>`;
+  const row = (i) => {
     const h = i.holder;
-    let what;
-    let btn;
     if (i.kind === 'water') {
-      what = h.water ? '🔄 Renovar el agua' : '💧 Regar';
-      btn = `<button class="btn secondary" data-action="water" data-id="${h.id}" aria-label="Ya lo hice">✓</button>`;
-    } else if (i.kind === 'measure') {
-      what = '📏 Medir y sacar foto';
-      btn = `<button class="btn secondary" data-action="grow-open" data-id="${h.id}">Medir</button>`;
-    } else {
-      what = `⏰ ${esc(i.task.title)}`;
-      btn = `<button class="btn secondary" data-action="task-done" data-id="${h.id}" data-tid="${i.task.id}" aria-label="Hecha">✓</button>`;
+      return `<div class="hoy-row"><div class="hoy-txt">${nameOf(h)}${late(i)}</div><button class="btn secondary" data-action="water" data-id="${h.id}" aria-label="Ya ${h.water ? 'renové el agua' : 'regué'}">✓</button></div>`;
     }
-    const late = i.late > 0 ? `<span class="late-tag">${i.late === 1 ? 'ayer' : `${i.late} d`}</span>` : '';
-    return `<div class="hoy-row"><div class="hoy-txt"><span class="what">${what}</span>${late}</div>${btn}</div>`;
+    if (i.kind === 'measure') {
+      return `<div class="hoy-row"><div class="hoy-txt">${nameOf(h)}</div><button class="btn secondary" data-action="grow-open" data-id="${h.id}">Medir</button></div>`;
+    }
+    return `<div class="hoy-row"><div class="hoy-txt">${nameOf(h)}<span class="what">· ${esc(i.task.title)}</span>${late(i)}</div><button class="btn secondary" data-action="task-done" data-id="${h.id}" data-tid="${i.task.id}" aria-label="Hecha">✓</button></div>`;
   };
-  // un bloque por planta o proyecto, con lo más atrasado primero
-  const groups = [];
-  for (const i of r.all) {
-    let g = groups.find((x) => x.h.id === i.holder.id);
-    if (!g) groups.push((g = { h: i.holder, items: [], worst: 0 }));
-    g.items.push(i);
-    g.worst = Math.max(g.worst, i.late);
-  }
-  groups.sort((a, b) => b.worst - a.worst);
-  const block = (g) => {
-    const h = g.h;
-    const href = `#/${getProject(h.id) ? 'proyecto' : 'p'}/${h.id}`;
-    return `<div class="hoy-grp"><a href="${href}">${getProject(h.id) ? `${esc(h.icon || '🌱')} ` : ''}${esc(h.name)}</a>${g.items.map(line).join('')}</div>`;
-  };
-  const hasTasks = r.all.some((i) => i.kind === 'task');
+  const sec = (title, items) => (items.length ? `<div class="hoy-grp"><div class="hoy-sec">${title}</div>${items.map(row).join('')}</div>` : '');
+  const waters = r.all.filter((i) => i.kind === 'water');
+  const tasks = r.all.filter((i) => i.kind === 'task');
+  const meas = r.all.filter((i) => i.kind === 'measure');
   return `<div class="card hoy">
       <div class="hoy-head"><b>📋 Para hoy</b><span class="sub">${esc([...summaryParts(r.all), r.late.length ? `${r.late.length} atrasadas` : ''].filter(Boolean).join(' · '))}</span></div>
-      ${groups.map(block).join('')}
-      ${hasTasks ? `<div class="row hoy-foot"><button class="btn secondary" data-action="tareas">Ver con detalles</button>
-        <button class="btn secondary" data-action="tasks-saturday">Todas las tareas al sábado ${esc(fmtDay(nextSaturday(today)))}</button></div>` : ''}
+      ${sec('💧 Regar', waters)}${sec('⏰ Tareas', tasks)}${sec('📏 Medir', meas)}
+      ${tasks.length ? `<div class="row hoy-foot"><button class="btn secondary" data-action="tareas">Ver con detalles</button>
+        <button class="btn secondary" data-action="tasks-saturday">Todas al sábado ${esc(fmtDay(nextSaturday(today)))}</button></div>` : ''}
     </div>`;
 }
+
+const isOutPlant = (p) => !p.water && (zoneOf(data.zones, p.zone) ? !!zoneOf(data.zones, p.zone).outdoor : !!placementOf(p.placement).outdoor);
+let plantsOpen = null; // null = automático (abierta si no hay nada pendiente)
 
 function viewList() {
   const today = dateStr();
   const plants = sortPlants(data.plants, today);
   const banners = [];
+  const setup = []; // avisos de configuración: van plegados, no ensucian el cuaderno
 
   if (isNative() && perm !== 'granted') {
-    banners.push(`<div class="banner"><span>🔔 Activá las notificaciones para que te avise cuándo regar.</span>
+    setup.push(`<div class="banner"><span>🔔 Activá las notificaciones para que te avise cuándo regar.</span>
       <button class="btn" data-action="ask-perm">Activar</button></div>`);
   }
   if (!cloudOn() && needsBackupReminder(data.plants.length, data.lastBackup)) {
-    banners.push(`<div class="banner"><span>💾 ${data.lastBackup ? 'Hace rato que no hacés un respaldo.' : 'Todavía no hiciste un respaldo de tus plantas.'}</span>
+    setup.push(`<div class="banner"><span>💾 ${data.lastBackup ? 'Hace rato que no hacés un respaldo.' : 'Todavía no hiciste un respaldo de tus plantas.'}</span>
       <button class="btn" data-action="settings">Respaldar</button></div>`);
   }
   if (data.undoMove) {
@@ -546,13 +534,19 @@ function viewList() {
       <button class="btn" data-action="undo-saturday">Deshacer</button>
       <button class="btn secondary" data-action="undo-dismiss">Está bien</button></div>`);
   }
+  if (data.undoRain) {
+    const n = Object.keys(data.undoRain.prev).length;
+    banners.unshift(`<div class="banner rain"><span>🌧️ Marcaste lluvia: ${n === 1 ? '1 planta' : `${n} plantas`} de afuera ${n === 1 ? 'quedó' : 'quedaron'} como regadas hoy. ¿Fue sin querer?</span>
+      <button class="btn" data-action="undo-rain">Deshacer</button>
+      <button class="btn secondary" data-action="rain-dismiss">Está bien</button></div>`);
+  }
   const noZone = (data.zones || []).length ? data.plants.filter((p) => !p.zone).length : 0;
   if (noZone) {
-    banners.push(`<div class="banner"><span>📍 ${noZone === 1 ? '1 planta sin lugar definido' : `${noZone} plantas sin lugar definido`} en tu casa. Completalo y te digo si está bien ubicada.</span>
+    setup.push(`<div class="banner"><span>📍 ${noZone === 1 ? '1 planta sin lugar definido' : `${noZone} plantas sin lugar definido`} en tu casa. Completalo y te digo si está bien ubicada.</span>
       <button class="btn" data-action="lugares">Completar</button></div>`);
   }
   if (!data.place) {
-    banners.push(`<div class="banner"><span>📍 Elegí dónde vivís y ajusto el riego al clima de tu zona.</span>
+    setup.push(`<div class="banner"><span>📍 Elegí dónde vivís y ajusto el riego al clima de tu zona.</span>
       <button class="btn" data-action="settings">Elegir</button></div>`);
   }
   const c = data.climate;
@@ -583,7 +577,7 @@ function viewList() {
       const wet = plants.filter((p) => !p.water && placementOf(p.placement).outdoor && waterStatus(p, today).days <= 0);
       if (wet.length) {
         banners.push(`<div class="banner rain"><span>🌧️ Hoy llueve (${Math.round(c.rainToday)} mm): no hace falta regar
-          <b>${wet.map((p) => esc(p.name)).join(', ')}</b>.</span></div>`);
+          <b>${wet.map((p) => esc(p.name)).join(', ')}</b>.</span><button class="btn" data-action="rain">Contar como riego</button></div>`);
       }
     }
   }
@@ -606,17 +600,22 @@ function viewList() {
     })
     .join('');
 
+  const nPending = pendingItems(data.plants, data.projects, today).all.length;
+  const open = plantsOpen === null ? nPending === 0 : plantsOpen;
+  const hasOut = data.plants.some(isOutPlant);
   const empty = `<div class="empty"><div class="big">📷</div>
     <p><b>Sacale una foto a tu primera planta.</b></p>
     <p>La reconozco y te digo cómo cuidarla.</p></div>`;
 
-  return `<div class="topbar"><h1>Mis plantas</h1>
+  return `<div class="topbar"><h1>Cuaderno de hoy</h1>
       <div class="row" style="flex: none; gap: 4px"><button class="icon-btn" data-action="gn-open" aria-label="Novedad general">📝</button><button class="icon-btn" data-action="calendar" aria-label="Calendario">📅</button>
       <button class="icon-btn" data-action="settings" aria-label="Ajustes">⚙️</button></div></div>
     ${data.place ? `<p class="sub" style="margin: -6px 0 12px">${weatherLine()}</p>` : ''}
     ${banners.join('')}
     ${hoyPanelHtml(today)}
-    ${plants.length ? cards : empty}
+    ${hasOut ? '<button class="btn secondary block" style="margin: 0 0 12px" data-action="rain">🌧️ Llovió</button>' : ''}
+    ${setup.length ? `<details class="card setup"><summary><b>⚙️ Para configurar (${setup.length})</b></summary>${setup.join('')}</details>` : ''}
+    ${plants.length ? `<button class="fold-head" data-action="fold-plants" aria-expanded="${open}">🌿 Mis plantas (${plants.length}) <span>${open ? '▴' : '▾'}</span></button>${open ? cards : ''}` : empty}
     ${projectsListHtml()}
     <button class="fab" data-action="new" aria-label="Agregar planta">+</button>`;
 }
@@ -779,6 +778,7 @@ function viewDetail(p) {
     ${growthCardHtml(p)}
     ${seasonCardHtml(p)}
     ${guideCardHtml(p)}
+    ${p.water ? '' : `<details class="card setup"><summary><b>🌿 ¿La ves decaída?</b></summary><p class="sub" style="margin: 8px 0 0">Las plantas avisan: hoja caída o torcida suele ser sed. Antes de regar, metele el dedo 2 o 3 cm en la tierra. <b>Seca:</b> regala un riego a fondo y casi siempre se recupera en unas horas. <b>Húmeda:</b> no la riegues. El exceso de agua también las hace decaer (hojas amarillas, tallos marrones o blandos). Revisá drenaje, luz y calor, y si sigue mal sumá una novedad con fotos. Respetá el plan: regar por las dudas es lo que más plantas arruina.</p></details>`}
     ${tasksHtml}
     <h2>Historial</h2>
     <div class="card" style="padding: 4px 16px"><ul class="history">${hist}</ul></div>
@@ -2116,6 +2116,7 @@ function doWater(id) {
   const before = getPlant(id);
   if (!before) return;
   const offset = daysBetween(nextDue(before), dateStr());
+  if (!before.water && offset < 0 && !confirm(`Todavía no toca regar ${before.name}: le toca ${fmtDay(nextDue(before))}.\n\nSi la ves decaída, primero metele el dedo 2 o 3 cm en la tierra: si está húmeda, esperá (más agua la empeora); si está seca, regala un buen riego.\n\n¿Regarla igual hoy?`)) return;
   data.plants = data.plants.map((x) => (x.id === id ? waterPlant(x) : x));
   persist();
   toast(before.water ? `🔄 Anotado. Próximo cambio de agua: ${fmtDay(nextDue(getPlant(id)))}` : `💧 Anotado. Próximo riego: ${fmtDay(nextDue(getPlant(id)))}`);
@@ -2806,6 +2807,47 @@ $app.addEventListener('click', async (e) => {
     persist();
     toast(`Listo: ${moved === 1 ? '1 tarea pasó' : `${moved} tareas pasaron`} al sábado ${fmtDay(target)}`);
     if (routeName() === 'tareas' || routeName() === '') window.__keepScroll = true;
+    return render();
+  }
+  if (action === 'fold-plants') {
+    const cur = plantsOpen === null ? pendingItems(data.plants, data.projects, dateStr()).all.length === 0 : plantsOpen;
+    plantsOpen = !cur;
+    window.__keepScroll = true;
+    return render();
+  }
+  if (action === 'rain') {
+    const t = data.plants.filter(isOutPlant);
+    if (!t.length) return toast('No tenés plantas marcadas como de afuera');
+    const names = t.map((p) => p.name).join(', ');
+    if (!confirm(`🌧️ ¿Llovió bien, como para mojar la tierra a fondo?\n\nCuento como regadas hoy a las plantas de afuera (${t.length}): ${names}.\nSu próximo riego se cuenta desde hoy.\n\nUna llovizna que apenas mojó la superficie no alcanza: en ese caso cancelá.`)) return;
+    const prev = {};
+    const ids = new Set(t.map((p) => p.id));
+    data.plants = data.plants.map((x) => {
+      if (!ids.has(x.id)) return x;
+      prev[x.id] = x.lastWatered;
+      return waterPlant(x, new Date(), '🌧️ Lluvia');
+    });
+    data.undoRain = { prev, at: Date.now() };
+    persist();
+    toast(`🌧️ Anotado: ${t.length} ${t.length === 1 ? 'planta regada' : 'plantas regadas'} por la lluvia`);
+    return render();
+  }
+  if (action === 'undo-rain') {
+    const u = data.undoRain;
+    if (!u) return;
+    data.plants = data.plants.map((x) => {
+      if (!(x.id in u.prev)) return x;
+      const h = x.history[0];
+      return { ...x, lastWatered: u.prev[x.id], history: h && h.type === 'riego' && h.note === '🌧️ Lluvia' ? x.history.slice(1) : x.history };
+    });
+    data.undoRain = null;
+    persist();
+    toast('Deshecho: el riego volvió a su fecha');
+    return render();
+  }
+  if (action === 'rain-dismiss') {
+    data.undoRain = null;
+    persist({ resched: false });
     return render();
   }
   if (action === 'undo-saturday') {

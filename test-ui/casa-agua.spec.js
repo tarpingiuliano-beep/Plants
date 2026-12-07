@@ -30,6 +30,7 @@ test('lugares de la casa y plantas en agua', async () => {
 
   // aviso de plantas sin lugar y "conviene moverla"
   expect(app.textContent).toContain('1 planta sin lugar definido');
+  document.querySelector('[data-action="fold-plants"]')?.click(); await wait();
   expect(app.textContent).toContain('Conviene moverla');
   app.querySelector('[data-action="lugares"]').click(); await wait();
   expect(app.textContent).toContain('Conviene mover');

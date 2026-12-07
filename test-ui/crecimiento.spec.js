@@ -18,7 +18,7 @@ test('crecimiento: aparece en "Para hoy", se guarda la medida y se reprograma', 
   await wait(80);
   const app = document.getElementById('app');
   // la que ya tenía seguimiento pide hoy; la otra recibe uno por defecto, repartido (no hoy)
-  expect(app.textContent).toContain('Medir y sacar foto');
+  expect(app.textContent).toContain('Medir');
   const s0 = JSON.parse(localStorage.getItem('plantas.v1'));
   expect(s0.plants[1].track.every).toBe(30);
   expect(s0.plants[1].track.next > d(0)).toBe(true);
@@ -37,5 +37,5 @@ test('crecimiento: aparece en "Para hoy", se guarda la medida y se reprograma', 
   expect(app.textContent).toContain('32.5 cm');
 
   location.hash = '#/'; await wait();
-  expect(app.textContent).not.toContain('Medir y sacar foto');
+  expect(app.textContent).not.toContain('Medir');
 });

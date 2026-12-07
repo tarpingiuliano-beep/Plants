@@ -807,3 +807,11 @@ details[open] > summary {
 .g-prev { display: block; width: 96px; height: 96px; object-fit: cover; border-radius: 14px; margin-top: 8px; }
 details.card > summary { cursor: pointer; list-style: none; }
 details.card > summary::-webkit-details-marker { display: none; }
+
+.hoy-sec { font-size: 13px; font-weight: 800; color: var(--muted, var(--ink)); letter-spacing: .02em; margin: 2px 0 2px; }
+.hoy-txt a { font-weight: 700; text-decoration: none; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoy-txt .what { color: var(--muted, var(--ink)); }
+.fold-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; border-top: 1px solid var(--line); padding: 14px 2px; margin-top: 4px; font: inherit; font-weight: 800; font-size: 17px; color: var(--ink); cursor: pointer; }
+details.setup > summary { cursor: pointer; list-style: none; padding: 2px 0; }
+details.setup[open] > summary { margin-bottom: 8px; }
+details.setup .banner { margin-bottom: 8px; }

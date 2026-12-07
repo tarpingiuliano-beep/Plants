@@ -53,6 +53,7 @@ test('memoria grande + calibración: migra, riega, cuenta cómo estaba la tierra
   expect((await loadAsync()).plants.find((p) => p.id === 'a').calib).toBe(1);
 
   // "se veía mal" no calibra y lleva a Sumar novedad
+  window.confirm = () => true; // riego fuera de plan: se confirma
   document.querySelector('[data-action="water"]').click(); await wait();
   document.querySelector('[data-action="soil"][data-v="mal"]').click(); await wait();
   expect(location.hash).toBe('#/novedad/a');
