@@ -511,7 +511,12 @@ function hoyPanelHtml(today) {
     </div>`;
 }
 
-const isOutPlant = (p) => !p.water && (zoneOf(data.zones, p.zone) ? !!zoneOf(data.zones, p.zone).outdoor : !!placementOf(p.placement).outdoor);
+const isOutPlant = (p) => {
+  if (p.water) return false;
+  const z = zoneOf(data.zones, p.zone);
+  return z ? !!z.outdoor && !z.covered : !!placementOf(p.placement).outdoor;
+};
+const isCoveredPlant = (p) => !p.water && !!zoneOf(data.zones, p.zone)?.covered;
 let plantsOpen = null; // null = automático (abierta si no hay nada pendiente)
 
 function viewList() {
@@ -1007,6 +1012,7 @@ function viewLugares() {
         <label style="margin-top: 8px">Luz que recibe</label>
         <select data-zid="${esc(z.id)}" data-zf="light">${LIGHT_OPTIONS.map(([v, l]) => `<option value="${v}" ${Math.round(z.light) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
         <label class="check" style="margin-top: 8px"><input type="checkbox" data-zid="${esc(z.id)}" data-zf="outdoor" ${z.outdoor ? 'checked' : ''} /> Está afuera (le llega la lluvia y el frío)</label>
+        ${z.outdoor ? `<label class="check"><input type="checkbox" data-zid="${esc(z.id)}" data-zf="covered" ${z.covered ? 'checked' : ''} /> Tiene techo (casi no le llega la lluvia, salvo con viento)</label>` : ''}
         <label class="check"><input type="checkbox" data-zid="${esc(z.id)}" data-zf="hot" ${z.hot ? 'checked' : ''} /> Es un lugar caluroso (plantas que no toleran ~30 °C sufren)</label>
         <label style="margin-top: 8px">Horas de sol (estimadas)</label>
         <input type="text" data-zid="${esc(z.id)}" data-zf="sun" value="${esc(z.sun)}" maxlength="120" />
@@ -2817,9 +2823,10 @@ $app.addEventListener('click', async (e) => {
   }
   if (action === 'rain') {
     const t = data.plants.filter(isOutPlant);
-    if (!t.length) return toast('No tenés plantas marcadas como de afuera');
+    if (!t.length) return toast('No tenés plantas de afuera sin techo');
     const names = t.map((p) => p.name).join(', ');
-    if (!confirm(`🌧️ ¿Llovió bien, como para mojar la tierra a fondo?\n\nCuento como regadas hoy a las plantas de afuera (${t.length}): ${names}.\nSu próximo riego se cuenta desde hoy.\n\nUna llovizna que apenas mojó la superficie no alcanza: en ese caso cancelá.`)) return;
+    const cov = data.plants.filter(isCoveredPlant).map((p) => p.name);
+    if (!confirm(`🌧️ ¿Llovió bien, como para mojar la tierra a fondo?\n\nCuento como regadas hoy a las plantas de afuera (${t.length}): ${names}.\nSu próximo riego se cuenta desde hoy.${cov.length ? `\n\nNo cuento las que están bajo techo (${cov.join(', ')}): si llovió con viento y se mojaron, regalas a mano.` : ''}\n\nUna llovizna que apenas mojó la superficie no alcanza: en ese caso cancelá.`)) return;
     const prev = {};
     const ids = new Set(t.map((p) => p.id));
     data.plants = data.plants.map((x) => {

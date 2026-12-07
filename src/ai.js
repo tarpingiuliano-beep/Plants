@@ -299,7 +299,7 @@ export async function askJson(prompt, key, model, images = []) {
 /** Descripción de los lugares de la casa para el pedido. */
 export function zonesText(zones) {
   return (zones || [])
-    .map((z) => `- id "${z.id}": ${z.name} · ${z.outdoor ? 'afuera' : 'adentro'} · luz ${z.light}/4${z.hot ? ' · caluroso' : ''}${z.sun ? ` · ${z.sun}` : ''}${z.note ? ` · ${z.note}` : ''}`)
+    .map((z) => `- id "${z.id}": ${z.name} · ${z.outdoor ? (z.covered ? 'afuera pero con techo (casi no le llega la lluvia)' : 'afuera') : 'adentro'} · luz ${z.light}/4${z.hot ? ' · caluroso' : ''}${z.sun ? ` · ${z.sun}` : ''}${z.note ? ` · ${z.note}` : ''}`)
     .join('\n');
 }
 

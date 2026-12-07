@@ -12,7 +12,7 @@ export const DEFAULT_ZONES = [
     sun: 'Sombra hasta ~12:30 y sol de tarde ~4–5 h (12:30–17 h)', note: 'La pared acumula calor: necesita riego más seguido.',
   },
   {
-    id: 'borde', name: 'Borde de la ventana (1er piso)', light: 3, outdoor: true, hot: false, placement: 'balcon',
+    id: 'borde', name: 'Borde de la ventana (1er piso)', light: 3, outdoor: true, covered: true, hot: false, placement: 'balcon',
     sun: 'Luz brillante y sol directo ~3–4 h (de ~15:30 al atardecer) en verano', note: 'En invierno el sol entra mucho más y más temprano.',
   },
   {
@@ -32,6 +32,10 @@ const OLD_NAMES = { 'patio-sol': 'Patio · centro e izquierda', 'patio-der': 'Pa
 export function upgradeZones(zones) {
   let changed = false;
   const out = (zones || []).map((z) => {
+    if (z.id === 'borde' && z.covered === undefined && z.outdoor) {
+      changed = true;
+      return { ...z, covered: true };
+    }
     const fresh = DEFAULT_ZONES.find((d) => d.id === z.id);
     if (fresh && OLD_NAMES[z.id] === z.name) {
       changed = true;
@@ -63,6 +67,7 @@ export function cleanZones(list) {
       name: z.name.trim().slice(0, 60) || 'Lugar',
       light: Math.max(1, Math.min(4, Number(z.light) || 2)),
       outdoor: !!z.outdoor,
+      covered: !!z.covered,
       hot: !!z.hot,
       placement: ['interior-poca', 'interior-luz', 'balcon', 'jardin'].includes(z.placement) ? z.placement : placementFor(z),
       sun: String(z.sun || '').slice(0, 120),

@@ -114,3 +114,13 @@ test('upgradeZones renombra solo los lugares originales sin editar', async () =>
   assert.equal(r.zones[1].name, 'Mi franja');
   assert.equal(upgradeZones(r.zones).changed, false);
 });
+
+test('zona "borde" queda con techo (migración) y cleanZones conserva covered', async () => {
+  const { upgradeZones, cleanZones } = await import('../src/casa.js');
+  const r = upgradeZones([{ id: 'borde', name: 'Borde de la ventana (1er piso)', outdoor: true, light: 3 }]);
+  assert.equal(r.changed, true);
+  assert.equal(r.zones[0].covered, true);
+  assert.equal(cleanZones([{ id: 'x', name: 'x', outdoor: true, covered: true }])[0].covered, true);
+  assert.equal(cleanZones([{ id: 'x', name: 'x', outdoor: true }])[0].covered, false);
+  assert.equal(upgradeZones(r.zones).changed, false);
+});
