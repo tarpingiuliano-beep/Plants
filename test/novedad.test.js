@@ -53,7 +53,7 @@ test('tareas: una vez, repetidas y fin', () => {
   list = completeTask(list, ts[1].id, '2026-11-05');
   assert.equal(list.length, 0);
   const infinite = tasksFromActions([{ titulo: 'x', en_dias: 0, repetir_cada_dias: 5, veces: null }], '2026-10-15');
-  assert.equal(completeTask(infinite, infinite[0].id, '2026-10-15')[0].left, null);
+  assert.equal(completeTask(infinite, infinite[0].id, '2026-10-15').length, 0); // sin cantidad de veces: se hace una vez y termina
 });
 
 test('avisos de tareas: hora general, hora propia, segunda hora, ids únicos, vencidas', () => {

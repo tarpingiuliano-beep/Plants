@@ -17,7 +17,7 @@ import { waterRenewDays, WATER_TIPS, waterFit, cleaningTask, buildWaterPrompt, p
 import { DEFAULT_ZONES, LIGHT_OPTIONS, zoneOf, assess, placementFor, cleanZones, upgradeZones, LEVEL_ICON } from './casa.js';
 import { shareTextFile, copyText, sharePhotosWithText } from './files.js';
 import {
-  MAX_PHOTOS, makeTask, buildPrompt, buildConvertPrompt, parseAnswer, tasksFromActions, completeTask, removeTask, shiftFollowing, nextSaturday, postponeTasks, taskState, taskText, dueTasks, buildTaskSchedule,
+  MAX_PHOTOS, makeTask, buildPrompt, buildConvertPrompt, parseAnswer, tasksFromActions, endInfiniteTasks, archiveStale, STALE_DAYS, completeTask, removeTask, shiftFollowing, nextSaturday, postponeTasks, taskState, taskText, dueTasks, buildTaskSchedule,
 } from './novedad.js';
 import {
   dateStr,
@@ -501,12 +501,16 @@ function hoyPanelHtml(today) {
   };
   const sec = (title, items) => (items.length ? `<div class="hoy-grp"><div class="hoy-sec">${title}</div>${items.map(row).join('')}</div>` : '');
   const waters = r.all.filter((i) => i.kind === 'water');
-  const tasks = r.all.filter((i) => i.kind === 'task');
+  const allTasks = r.all.filter((i) => i.kind === 'task').sort((a, b) => (a.late || 0) - (b.late || 0));
+  const tasks = tasksOpen ? allTasks : allTasks.slice(0, 5);
+  const hiddenTasks = allTasks.length - tasks.length;
   const meas = r.all.filter((i) => i.kind === 'measure');
+  const lateTasks = allTasks.filter((i) => i.late > 0).length;
   return `<div class="card hoy">
       <div class="hoy-head"><b>📋 Para hoy</b><span class="sub">${esc([...summaryParts(r.all), r.late.length ? `${r.late.length} atrasadas` : ''].filter(Boolean).join(' · '))}</span></div>
-      ${sec('💧 Regar', waters)}${sec('⏰ Tareas', tasks)}${sec('📏 Medir', meas)}
-      ${tasks.length ? `<div class="row hoy-foot"><button class="btn secondary" data-action="tareas">Ver con detalles</button>
+      ${sec('💧 Regar', waters)}${sec('⏰ Tareas', tasks)}${hiddenTasks > 0 ? `<button class="btn secondary block" data-action="tasks-more">Ver ${hiddenTasks} más</button>` : tasksOpen && allTasks.length > 5 ? '<button class="btn secondary block" data-action="tasks-more">Ver menos</button>' : ''}${sec('📏 Medir', meas)}
+      ${allTasks.length ? `<div class="row hoy-foot"><button class="btn secondary" data-action="tareas">Ver con detalles</button>
+        ${lateTasks ? `<button class="btn secondary" data-action="tasks-clean">🧹 Limpiar ${lateTasks === 1 ? 'la vencida' : `las ${lateTasks} vencidas`}</button>` : ''}
         <button class="btn secondary" data-action="tasks-saturday">Todas al sábado ${esc(fmtDay(nextSaturday(today)))}</button></div>` : ''}
     </div>`;
 }
@@ -517,6 +521,7 @@ const isOutPlant = (p) => {
   return z ? !!z.outdoor && !z.covered : !!placementOf(p.placement).outdoor;
 };
 const isCoveredPlant = (p) => !p.water && !!zoneOf(data.zones, p.zone)?.covered;
+let tasksOpen = false;
 let plantsOpen = null; // null = automático (abierta si no hay nada pendiente)
 
 function viewList() {
@@ -2792,6 +2797,25 @@ $app.addEventListener('click', async (e) => {
     fb = { id, kind: t.recheck, label, status: 'despues', reason: '', busy: false, result: null };
     return render();
   }
+  if (action === 'tasks-more') {
+    tasksOpen = !tasksOpen;
+    window.__keepScroll = true;
+    return render();
+  }
+  if (action === 'tasks-clean') {
+    const today = dateStr();
+    const isLate = (t) => daysBetween(today, t.due) < 0 && !t.guide;
+    const nPl = data.plants.reduce((n, x) => n + (x.tasks || []).filter(isLate).length, 0);
+    const nPj = data.projects.reduce((n, x) => n + (x.done ? 0 : (x.tasks || []).filter(isLate).length), 0);
+    if (!nPl && !nPj) return toast('No hay tareas vencidas');
+    if (!confirm(`¿Limpiar las tareas vencidas?\n\n${nPl ? `• ${nPl} de plantas se descartan.\n` : ''}${nPj ? `• ${nPj} de proyectos pasan a hoy (son pasos de un plan).` : ''}`)) return;
+    data.plants = data.plants.map((x) => ((x.tasks || []).some(isLate) ? { ...x, tasks: x.tasks.filter((t) => !isLate(t)) } : x));
+    data.projects = data.projects.map((x) => (x.done ? x : { ...x, tasks: (x.tasks || []).map((t) => (isLate(t) ? { ...t, due: today } : t)) }));
+    persist();
+    toast('Listo, limpio ✓');
+    window.__keepScroll = true;
+    return render();
+  }
   if (action === 'tasks-saturday') {
     const target = nextSaturday(dateStr());
     const total = holders().reduce((n, x) => n + (x.tasks || []).filter((t) => t.due < target).length, 0);
@@ -3343,7 +3367,15 @@ document.addEventListener('visibilitychange', () => {
   data = await loadAsync();
   const uz = upgradeZones(data.zones);
   if (uz.changed) data.zones = uz.zones;
-  if (upgradeSpeciesFromTable() || uz.changed) persist({ resched: false });
+  let tidy = false;
+  const ei = endInfiniteTasks(data.plants);
+  const ar = archiveStale(ei.plants);
+  if (ei.n || ar.n) {
+    data.plants = ar.plants;
+    tidy = true;
+    if (ar.n) setTimeout(() => toast(`Archivé ${ar.n === 1 ? '1 tarea vieja' : `${ar.n} tareas viejas`} (vencidas hace más de ${STALE_DAYS} días)`), 800);
+  }
+  if (upgradeSpeciesFromTable() || uz.changed || tidy) persist({ resched: false });
   // Rescate único: pasaron todo al sábado sin querer (14/11/2026) antes de existir "Deshacer"
   if (!data.undoMove && !data.undoLegacy && dateStr() === '2026-11-14') {
     const target = '2026-11-21';

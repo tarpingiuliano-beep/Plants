@@ -47,7 +47,7 @@ Respondé SOLO con un bloque JSON (sin texto antes ni después) con exactamente 
   ],
   "dudas": ["qué dato o foto te ayudaría a estar más seguro (opcional)"]
 }
-Reglas: "en_dias" es en cuántos días hacer la acción (0 = hoy). Si es un seguimiento periódico (ej. revisar cada 10 días), poné "repetir_cada_dias": 10 y "veces": cuántas veces repetirlo (o null si no tiene fin). Máximo ${MAX_ACTIONS} acciones. Si hay novedades anteriores y lo que te cuento ahora cambia o corrige ese diagnóstico, decilo claramente en "resumen" y dame el plan completo actualizado. Si no estás seguro, decilo en "confianza" y no inventes.`;
+Reglas: "en_dias" es en cuántos días hacer la acción (0 = hoy). Si es un seguimiento periódico (ej. revisar cada 10 días), poné "repetir_cada_dias": 10 y "veces": cuántas veces repetirlo (máximo 6; toda tarea tiene que terminar). No propongas tareas genéricas del tipo "ajustar la rutina de riego": solo acciones concretas con un objetivo que se cumple y se descarta. Máximo ${MAX_ACTIONS} acciones. Si hay novedades anteriores y lo que te cuento ahora cambia o corrige ese diagnóstico, decilo claramente en "resumen" y dame el plan completo actualizado. Si no estás seguro, decilo en "confianza" y no inventes.`;
 }
 
 /** Pedido para convertir en tareas un texto que Gemini ya le dio al usuario (sin volver a explicar el caso). */
@@ -148,16 +148,42 @@ export function makeTask({ title, detail = '', due, time = '09:00', every = null
 
 /** De las acciones elegidas (con fecha y hora) a tareas. */
 export function tasksFromActions(picks, today = dateStr()) {
-  return picks.map((p) =>
-    makeTask({
+  // toda tarea termina: una repetición sin cantidad de veces se hace una sola vez
+  return picks.map((p) => {
+    const rep = p.repetir_cada_dias && p.veces && p.veces > 1;
+    return makeTask({
       title: p.titulo,
       detail: p.detalle,
       due: addDays(today, p.en_dias),
       time: p.time || '09:00',
-      every: p.repetir_cada_dias,
-      left: p.veces,
-    }),
-  );
+      every: rep ? p.repetir_cada_dias : null,
+      left: rep ? Math.min(6, p.veces) : null,
+    });
+  });
+}
+
+/** Tareas viejas de novedades que se repetían sin fin: pasan a hacerse una sola vez. */
+export function endInfiniteTasks(plants) {
+  let n = 0;
+  const out = plants.map((x) => {
+    if (!(x.tasks || []).some((t) => t.every && t.left === null && !t.months && t.source === 'novedad')) return x;
+    return { ...x, tasks: x.tasks.map((t) => (t.every && t.left === null && !t.months && t.source === 'novedad' ? (n++, { ...t, every: null }) : t)) };
+  });
+  return { plants: out, n };
+}
+
+export const STALE_DAYS = 3;
+
+/** Archiva (borra) las tareas de plantas atrasadas más de `STALE_DAYS` días. No toca las guías ni las de proyectos. */
+export function archiveStale(plants, today = dateStr()) {
+  let n = 0;
+  const out = plants.map((x) => {
+    const keep = (x.tasks || []).filter((t) => t.guide || daysBetween(today, t.due) >= -STALE_DAYS);
+    if (keep.length === (x.tasks || []).length) return x;
+    n += x.tasks.length - keep.length;
+    return { ...x, tasks: keep };
+  });
+  return { plants: out, n };
 }
 
 /**

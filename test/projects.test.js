@@ -95,3 +95,33 @@ test('parsePlan acepta el formato de novedad (acciones / en_dias / repetir_cada_
   assert.equal(r.plan.confidence, 'alta');
   assert.equal(r.plan.diagnostico, 'Propagación por estaca');
 });
+
+import { tasksFromActions, endInfiniteTasks, archiveStale, completeTask } from '../src/novedad.js';
+import { test as t2 } from 'node:test';
+import assert2 from 'node:assert/strict';
+
+t2('tareas de novedad: toda repetición termina', () => {
+  const [a, b, c] = tasksFromActions([
+    { titulo: 'A', detalle: '', en_dias: 0, repetir_cada_dias: 3, veces: null },
+    { titulo: 'B', detalle: '', en_dias: 0, repetir_cada_dias: 3, veces: 30 },
+    { titulo: 'C', detalle: '', en_dias: 0, repetir_cada_dias: null, veces: null },
+  ], '2026-12-25');
+  assert2.equal(a.every, null);
+  assert2.equal(b.left, 6);
+  assert2.equal(c.every, null);
+  assert2.equal(completeTask([a], a.id, '2026-12-25').length, 0);
+});
+
+t2('endInfiniteTasks y archiveStale', () => {
+  const plants = [{ id: 'p', tasks: [
+    { id: '1', title: 'x', due: '2026-12-20', every: 3, left: null, source: 'novedad' },
+    { id: '2', title: 'y', due: '2026-12-24' },
+    { id: '3', title: 'z', due: '2026-12-26' },
+  ] }];
+  const e = endInfiniteTasks(plants);
+  assert2.equal(e.n, 1);
+  assert2.equal(e.plants[0].tasks[0].every, null);
+  const a = archiveStale(e.plants, '2026-12-25');
+  assert2.equal(a.n, 1);
+  assert2.deepEqual(a.plants[0].tasks.map((t) => t.id), ['2', '3']);
+});
